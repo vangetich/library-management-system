@@ -1,5 +1,6 @@
 generator client {
   provider = "prisma-client-js"
+  output   = "../generated/client"
 }
 
 datasource db {
@@ -14,10 +15,14 @@ enum Role {
 model User {
   id        Int      @id @default(autoincrement())
   email     String   @unique
+  password  String
+  username  String?
   name      String?
   role      Role     @default(PATRON)
+  books     Book[]
   reviews   Review[]
-  createdAt DateTime @default(now())
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 }
 
 model Genre {
@@ -27,15 +32,20 @@ model Genre {
 }
 
 model Book {
-  id        Int      @id @default(autoincrement())
-  title     String
-  author    String
-  genreId   Int
-  genre     Genre    @relation(fields: [genreId], references: [id])
-  reviews   Review[]
-  createdAt DateTime @default(now())
+  id          Int      @id @default(autoincrement())
+  title       String
+  author      String
+  isbn        String   @unique
+  totalCopies Int      @default(1)
+  genreId     Int
+  genre       Genre    @relation(fields: [genreId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  userId      Int?
+  user        User?    @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  reviews     Review[]
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
 
-  @@index([genreId])
+  @@index([genreId], map: "Book_genreId_idx_8fce6a7b")
+  @@index([userId], map: "Book_userId_idx_a489d58a")
 }
 
 model Review {
@@ -44,10 +54,11 @@ model Review {
   userId    Int
   rating    Int
   comment   String?
-  createdAt DateTime @default(now())
-  book      Book     @relation(fields: [bookId], references: [id], onDelete: Cascade)
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  book      Book     @relation(fields: [bookId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+  user      User     @relation(fields: [userId], references: [id], onDelete: NoAction, onUpdate: NoAction)
 
   @@unique([bookId, userId])
-  @@index([userId])
+  @@index([bookId], map: "Review_bookId_idx_3eec38a3")
+  @@index([userId], map: "Review_userId_idx_a489d58a")
 }

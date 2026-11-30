@@ -1,10 +1,21 @@
 import 'dotenv/config';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient } from '../generated/client/index.js';
 import { Pool } from 'pg';
+import * as bcrypt from 'bcrypt';
+import { randomBytes } from 'node:crypto';
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
 const prisma = new PrismaClient({ adapter: new PrismaPg(pool) });
+
+function isbn13(sequence: number): string {
+  const firstTwelve = `978${String(sequence).padStart(9, '0')}`;
+  const sum = [...firstTwelve].reduce(
+    (total, digit, index) => total + Number(digit) * (index % 2 === 0 ? 1 : 3),
+    0,
+  );
+  return `${firstTwelve}${(10 - (sum % 10)) % 10}`;
+}
 
 const seedData = {
   Fantasy: [
@@ -52,6 +63,7 @@ const reviewSeeds = [
 
 async function main() {
   let insertedBooks = 0;
+  let isbnSequence = 0;
   const genreIds = new Map<string, number>();
 
   for (const [genreName, books] of Object.entries(seedData)) {
@@ -63,12 +75,13 @@ async function main() {
     genreIds.set(genreName, genre.id);
 
     for (const [title, author] of books) {
+      isbnSequence++;
       const existing = await prisma.book.findFirst({
         where: { title, author, genreId: genre.id },
       });
       if (!existing) {
         await prisma.book.create({
-          data: { title, author, genreId: genre.id },
+          data: { title, author, genreId: genre.id, isbn: isbn13(isbnSequence), totalCopies: 1 },
         });
         insertedBooks++;
       }
@@ -77,12 +90,24 @@ async function main() {
 
   const reader = await prisma.user.upsert({
     where: { email: 'library.reader@example.com' },
-    update: { name: 'Sample Reader', role: 'PATRON' },
+    update: { name: 'Sample Reader', role: 'PATRON', password: await bcrypt.hash(randomBytes(32).toString('hex'), 12) },
     create: {
       email: 'library.reader@example.com',
+      password: await bcrypt.hash(randomBytes(32).toString('hex'), 12),
       name: 'Sample Reader',
       role: 'PATRON',
     },
+  });
+
+  const librarianEmail = process.env.LIBRARIAN_EMAIL;
+  const librarianPassword = process.env.LIBRARIAN_PASSWORD;
+  if (!librarianEmail || !librarianPassword || librarianPassword.length < 12) {
+    throw new Error('Set LIBRARIAN_EMAIL and a LIBRARIAN_PASSWORD of at least 12 characters before seeding.');
+  }
+  await prisma.user.upsert({
+    where: { email: librarianEmail },
+    update: { role: 'LIBRARIAN', password: await bcrypt.hash(librarianPassword, 12) },
+    create: { email: librarianEmail, role: 'LIBRARIAN', password: await bcrypt.hash(librarianPassword, 12) },
   });
 
   for (const review of reviewSeeds) {
